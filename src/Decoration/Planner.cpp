@@ -132,6 +132,7 @@ LevelGeometry GeometryAnalyzer::analyze(
     std::vector<Rect> existingDecoration
 ) {
     LevelGeometry geometry;
+    geometry.solids = solids;
     geometry.keepOutZones = std::move(keepOutZones);
     geometry.existingDecoration = std::move(existingDecoration);
 
@@ -197,93 +198,110 @@ std::vector<DecorationCandidate> DecorationPlanner::generate(
     PlannerOptions const& options
 ) {
     std::vector<DecorationCandidate> result;
-    const float spacing = std::clamp(finiteOr(options.spacing, 48.f), 16.f, 256.f);
     const float density = clamp01(options.density);
     const float clearance = std::clamp(finiteOr(options.clearance, 12.f), 0.f, 128.f);
-    const float requestedMargin = std::clamp(finiteOr(options.edgeMargin, 20.f), 0.f, 512.f);
-    if (density <= kEpsilon) return result;
+    if (density < 0.05f) return result;
 
+    auto add = [&](Vec2 position, DecorationKind kind, float rotation, float scale,
+                   std::uint8_t depth, std::uint32_t source, float halfW, float halfH) {
+        if (result.size() >= kMaxCandidates || !std::isfinite(position.x) ||
+            !std::isfinite(position.y) || !std::isfinite(scale)) return;
+        if (isBlocked(boundsAt(position, halfW, halfH), geometry, clearance)) return;
+        result.push_back({position, kind, rotation, scale, depth, source});
+    };
+
+    // Structural pass: build a coherent mini-composition for each substantial block.
+    // Tiny tile pieces are deliberately skipped so decoration reads as a designed cluster,
+    // rather than one random object attached to every editor object.
+    for (auto const& solid : geometry.solids) {
+        if (result.size() >= kMaxCandidates) break;
+        auto const& r = solid.bounds;
+        if (!r.isValid()) continue;
+        const float w = r.maxX - r.minX;
+        const float h = r.maxY - r.minY;
+        if (w < 28.f || h < 20.f) continue;
+
+        const float cx = (r.minX + r.maxX) * 0.5f;
+        const float cy = (r.minY + r.maxY) * 0.5f;
+        const float inset = std::min(12.f, std::min(w, h) * 0.18f);
+        const float chance = unitNoise(options.seed, solid.sourceId, 17U);
+
+        // A center panel gives the block a readable focal detail.
+        if (w >= 54.f && h >= 38.f && options.addAccents && density > 0.25f) {
+            float panelScale = std::clamp(std::min(w / 90.f, h / 60.f), 0.55f, 1.25f);
+            if (options.style == DecorationStyle::Industrial) panelScale *= 1.08f;
+            add({cx, cy}, DecorationKind::PanelDetail, 0.f, panelScale, 2,
+                solid.sourceId, 7.f * panelScale, 5.f * panelScale);
+        }
+
+        // Corner accents frame the silhouette. Use a consistent pair, not random scatter.
+        if (density >= 0.35f && w >= 42.f) {
+            const float cornerScale = options.style == DecorationStyle::Hell ? 0.95f : 0.78f;
+            add({r.minX + inset, r.maxY - inset}, DecorationKind::CornerAccent,
+                0.f, cornerScale, 3, solid.sourceId, 5.f, 5.f);
+            if (density >= 0.6f && chance > 0.28f) {
+                add({r.maxX - inset, r.maxY - inset}, DecorationKind::CornerAccent,
+                    0.f, cornerScale, 3, solid.sourceId ^ 0xA511E9B3U, 5.f, 5.f);
+            }
+        }
+
+        // Style-specific secondary detail changes the composition rhythm.
+        if (options.style == DecorationStyle::Industrial && options.addSupports &&
+            h >= 42.f && chance < density) {
+            add({cx, r.minY - 16.f}, DecorationKind::SupportDetail, 0.f,
+                std::clamp(w / 100.f, 0.55f, 1.f), 0, solid.sourceId, 4.f, 9.f);
+        } else if (options.style == DecorationStyle::Nature && options.addAccents &&
+                   w >= 64.f && chance < density * 0.8f) {
+            add({r.minX + w * 0.28f, r.minY + h * 0.35f},
+                DecorationKind::PanelDetail, -12.f, 0.68f, 1,
+                solid.sourceId ^ 0x63D83595U, 6.f, 5.f);
+        } else if (options.style == DecorationStyle::Hell && options.addAccents &&
+                   w >= 64.f && chance < density * 0.9f) {
+            add({r.maxX - w * 0.28f, r.minY + h * 0.35f},
+                DecorationKind::PanelDetail, 90.f, 0.72f, 1,
+                solid.sourceId ^ 0xB5297A4DU, 6.f, 5.f);
+        }
+    }
+
+    // Continuous edge treatment follows exposed silhouettes, with wider spacing than the
+    // old point-sprinkling pass. The result is a border rhythm that complements block panels.
     for (auto const& surface : geometry.surfaces) {
         if (result.size() >= kMaxCandidates) break;
-
         const float span = length(surface.start, surface.end);
-        if (!std::isfinite(span) || span < 8.f) continue;
-
-        const float confidence = clamp01(surface.confidence);
-        if (confidence < 0.2f) continue;
-
-        const float edgeMargin = std::min(requestedMargin, std::max(0.f, (span - 8.f) * 0.45f));
-        const float usable = span - edgeMargin * 2.f;
-        if (usable < 8.f) continue;
-
+        if (!std::isfinite(span) || span < 48.f) continue;
+        const float spacing = options.style == DecorationStyle::Industrial ? 92.f : 76.f;
+        const auto count = static_cast<std::uint32_t>(std::clamp(
+            std::floor(span / spacing * density), 1.f, 128.f
+        ));
         const float dx = (surface.end.x - surface.start.x) / span;
         const float dy = (surface.end.y - surface.start.y) / span;
         const float angle = std::atan2(dy, dx) * 57.2957795f;
-        const auto count = static_cast<std::uint32_t>(std::clamp(
-            std::floor(usable / spacing * density), 1.f,
-            static_cast<float>(kMaxSamplesPerSurface)
-        ));
-
-        for (std::uint32_t i = 0; i < count && result.size() < kMaxCandidates; ++i) {
+        for (std::uint32_t i = 0; i < count; ++i) {
             const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
-            const float jitter = (unitNoise(options.seed, surface.sourceId, i) - 0.5f) * spacing * 0.18f;
-            Vec2 point{
-                surface.start.x + dx * (edgeMargin + usable * t + jitter),
-                surface.start.y + dy * (edgeMargin + usable * t + jitter)
-            };
+            Vec2 point{surface.start.x + dx * span * t, surface.start.y + dy * span * t};
+            const float nx = -dy;
+            const float ny = dx;
+            const float offset = surface.kind == SurfaceKind::Ceiling ? -8.f : 8.f;
+            point.x += nx * offset;
+            point.y += ny * offset;
+            add(point, DecorationKind::EdgeTrim, angle, 0.72f, 1,
+                surface.sourceId ^ (i * 0x9e3779b9U), 5.f, 7.f);
+        }
+    }
 
-            const bool horizontal = std::abs(dy) < 0.25f;
-            const float normalX = -dy;
-            const float normalY = dx;
-            const float normalOffset = surface.kind == SurfaceKind::Ceiling ? -9.f : 9.f;
-            point.x += normalX * normalOffset;
-            point.y += normalY * normalOffset;
-
-            DecorationCandidate trim{
-                point, DecorationKind::EdgeTrim, angle,
-                0.82f + unitNoise(options.seed ^ 0xA511E9B3U, surface.sourceId, i) * 0.22f,
-                1, surface.sourceId
-            };
-            const float halfW = horizontal ? 8.f : 5.f;
-            const float halfH = horizontal ? 5.f : 8.f;
-            if (!isBlocked(boundsAt(point, halfW, halfH), geometry, clearance)) {
-                result.push_back(trim);
-            }
-
-            const float accentChance = unitNoise(options.seed ^ 0x63D83595U, surface.sourceId, i);
-            if (options.addAccents && accentChance < 0.22f * density && result.size() < kMaxCandidates) {
-                Vec2 accentPoint{point.x + normalX * 13.f, point.y + normalY * 13.f};
-                if (!isBlocked(boundsAt(accentPoint, 5.f, 5.f), geometry, clearance)) {
-                    result.push_back({
-                        accentPoint, DecorationKind::SmallAccent, angle,
-                        0.65f + accentChance * 0.35f, 2, surface.sourceId
-                    });
-                }
-            }
-
-            if (options.addGlow && result.size() < kMaxCandidates &&
-                unitNoise(options.seed ^ 0xB5297A4DU, surface.sourceId, i) < 0.12f * density) {
-                Vec2 glowPoint{point.x - normalX * 18.f, point.y - normalY * 18.f};
-                if (!isBlocked(boundsAt(glowPoint, 7.f, 7.f), geometry, clearance)) {
-                    result.push_back({
-                        glowPoint, DecorationKind::GlowNode, 0.f,
-                        0.75f + unitNoise(options.seed, surface.sourceId, i + 71U) * 0.35f,
-                        0, surface.sourceId
-                    });
-                }
-            }
-
-            if (options.addSupports && result.size() < kMaxCandidates &&
-                surface.kind == SurfaceKind::Platform &&
-                unitNoise(options.seed ^ 0x68E31DA4U, surface.sourceId, i) < 0.18f * density) {
-                Vec2 supportPoint{point.x, point.y - 22.f};
-                if (!isBlocked(boundsAt(supportPoint, 4.f, 11.f), geometry, clearance)) {
-                    result.push_back({
-                        supportPoint, DecorationKind::SupportDetail, 90.f,
-                        0.8f, 0, surface.sourceId
-                    });
-                }
-            }
+    // Ambient light is sparse and intentionally subordinate to the block composition.
+    if (options.addGlow && (options.style == DecorationStyle::Neon ||
+                            options.style == DecorationStyle::Hell)) {
+        for (auto const& surface : geometry.surfaces) {
+            if (result.size() >= kMaxCandidates) break;
+            const float span = length(surface.start, surface.end);
+            if (span < 120.f) continue;
+            const float chance = unitNoise(options.seed ^ 0x68E31DA4U, surface.sourceId, 91U);
+            if (chance > density * (options.style == DecorationStyle::Neon ? 0.65f : 0.38f)) continue;
+            Vec2 p{(surface.start.x + surface.end.x) * 0.5f,
+                   (surface.start.y + surface.end.y) * 0.5f - 22.f};
+            add(p, DecorationKind::GlowNode, 0.f, 0.85f, 0,
+                surface.sourceId ^ 0xC2B2AE35U, 6.f, 6.f);
         }
     }
 
