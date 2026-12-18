@@ -35,10 +35,27 @@ struct SurfaceSegment {
     std::uint32_t sourceId = 0;
 };
 
+struct SolidRegion {
+    Rect bounds;
+    SurfaceKind kind = SurfaceKind::Floor;
+    std::uint32_t sourceId = 0;
+    bool exposeTop = true;
+    bool exposeBottom = false;
+};
+
 struct LevelGeometry {
     std::vector<SurfaceSegment> surfaces;
     std::vector<Rect> keepOutZones;
     std::vector<Rect> existingDecoration;
+};
+
+class GeometryAnalyzer {
+public:
+    [[nodiscard]] static LevelGeometry analyze(
+        std::vector<SolidRegion> const& solids,
+        std::vector<Rect> keepOutZones = {},
+        std::vector<Rect> existingDecoration = {}
+    );
 };
 
 enum class DecorationKind : std::uint8_t {
