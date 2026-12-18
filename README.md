@@ -2,27 +2,33 @@
 
 An AI-assisted Geometry Dash level decoration mod for Geode.
 
-## Project status
+## Current implementation
 
-The repository is being developed in milestones. The current implementation includes a deterministic, geometry-driven decoration planner that turns detected surface segments and keep-out regions into reproducible decoration candidates.
+- Scans the active editor level and classifies solid blocks, hazards/slopes, and occupied decoration regions.
+- Detects exposed top and bottom surfaces, subtracting portions hidden by overlapping solids.
+- Produces deterministic decoration candidates with clearance checks and bounded output.
+- Draws an in-editor preview with distinct marker colors.
+- Provides density controls in the editor.
+- Can create decorative rods, brick accents, and glow objects from the candidate plan.
+- Tracks objects generated during the current editor session so Clear removes only those tracked objects.
+- Uses the editor's object creation/removal APIs with undo enabled.
 
-The planner is deliberately separated from Geometry Dash bindings. This lets placement rules be tested and improved independently before connecting them to editor objects and save/undo behavior.
+## Editor controls
 
-## Planned milestones
+- **Preview** — rescan the current level and show the proposed placement.
+- **Generate** — rescan, then create up to 2,500 decorative objects.
+- **- / +** — lower or raise decoration density.
+- **Clear** — remove tracked generated objects and clear the preview.
 
-1. **Build and planner foundation** — Geode Windows build, deterministic placement engine, collision/keep-out filtering.
-2. **Editor integration** — read active level geometry and create real editor objects safely.
-3. **Creator workflow** — preview, generate, regenerate, clear generated objects, and undo integration.
-4. **Visual quality** — coherent palettes, multiple decoration styles, density controls, edge treatment, negative-space awareness.
-5. **Advanced generation** — section-aware composition, gameplay-mode awareness, and optional music-aware accents.
+Generated objects are ordinary Geometry Dash objects and can be edited after creation. Tracking currently lasts for the active editor session; persistent generated-object tagging across closing and reopening a level is a future milestone.
 
-## Design principles
+## Safety and design principles
 
-- Never overwrite the creator's original objects.
-- Generated objects must be identifiable so they can be previewed, removed, or regenerated without touching existing decoration.
-- The same level and settings should produce the same result unless the seed is changed.
-- Placement must respect hazard/gameplay keep-out regions.
-- Expensive analysis should be separated from editor rendering and performed in bounded batches.
+- Original level objects are never intentionally removed or overwritten.
+- Generation is capped to avoid creating an excessive number of objects in one operation.
+- Hazard and occupied regions are treated as placement blockers.
+- The same level geometry and settings produce deterministic candidate positions.
+- Clear only targets generated object IDs tracked by the current mod instance.
 
 ## Build
 
