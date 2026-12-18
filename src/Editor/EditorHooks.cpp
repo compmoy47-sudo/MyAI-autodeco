@@ -52,7 +52,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
 
     void onMyAIPreview(CCObject*) {
         if (m_fields->previewReady && m_fields->preview) {
-            m_myAIPreview->setVisible(!m_myAIPreview->isVisible());
+            m_fields->preview->setVisible(!m_fields->preview->isVisible());
             return;
         }
 
@@ -120,25 +120,25 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         myai::PlannerOptions options;
         auto candidates = myai::DecorationPlanner::generate(geometry, options);
 
-        if (!m_myAIPreview) {
-            m_myAIPreview = CCDrawNode::create();
-            if (m_myAIPreview) {
-                m_myAIPreview->setID("myai-decoration-preview");
-                this->addChild(m_myAIPreview, 9998);
+        if (!m_fields->preview) {
+            m_fields->preview = CCDrawNode::create();
+            if (m_fields->preview) {
+                m_fields->preview->setID("myai-decoration-preview");
+                this->addChild(m_fields->preview, 9998);
             }
         }
 
-        if (!m_myAIPreview) {
+        if (!m_fields->preview) {
             FLAlertLayer::create("MyAI Auto Deco", "Couldn't create the preview renderer.", "OK")->show();
             return;
         }
 
-        m_myAIPreview->clear();
+        m_fields->preview->clear();
 
         // Draw detected edges first, then candidate markers on top.
         const ccColor4F edgeColor{0.20f, 0.75f, 1.0f, 0.45f};
         for (auto const& surface : geometry.surfaces) {
-            m_myAIPreview->drawSegment(
+            m_fields->preview->drawSegment(
                 {surface.start.x, surface.start.y},
                 {surface.end.x, surface.end.y},
                 1.25f,
@@ -172,15 +172,15 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                     break;
             }
 
-            m_myAIPreview->drawDot(
+            m_fields->preview->drawDot(
                 {candidate.position.x, candidate.position.y},
                 radius,
                 color
             );
         }
 
-        m_myAIPreview->setVisible(true);
-        m_myAIPreviewReady = true;
+        m_fields->preview->setVisible(true);
+        m_fields->previewReady = true;
 
         auto message = fmt::format(
             "Preview generated.\n\n"
@@ -207,10 +207,10 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
     }
 
     void onMyAIClearPreview(CCObject*) {
-        if (m_myAIPreview) {
-            m_myAIPreview->clear();
-            m_myAIPreview->setVisible(false);
+        if (m_fields->preview) {
+            m_fields->preview->clear();
+            m_fields->preview->setVisible(false);
         }
-        m_myAIPreviewReady = false;
+        m_fields->previewReady = false;
     }
 };
