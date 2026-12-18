@@ -79,11 +79,11 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         rebuildPreview(true);
     }
 
-    void rebuildPreview(bool showSummary) {
+    bool rebuildPreview(bool showSummary) {
         auto objects = this->getAllObjects();
         if (!objects) {
-            FLAlertLayer::create("MyAI Auto Deco", "Couldn't read the objects in this editor.", "OK")->show();
-            return;
+            FLAlertLayer::create("MyAI Auto Deco", "Couldn't read the objects in this editor. Generation was cancelled.", "OK")->show();
+            return false;
         }
 
         std::vector<myai::SolidRegion> solids;
@@ -157,8 +157,8 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         }
 
         if (!m_fields->preview) {
-            FLAlertLayer::create("MyAI Auto Deco", "Couldn't create the preview renderer.", "OK")->show();
-            return;
+            FLAlertLayer::create("MyAI Auto Deco", "Couldn't create the preview renderer. Generation was cancelled.", "OK")->show();
+            return false;
         }
 
         m_fields->preview->clear();
@@ -236,6 +236,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         if (showSummary) {
             FLAlertLayer::create("MyAI Auto Deco", message, "OK")->show();
         }
+        return true;
     }
 
     int objectIDForCandidate(myai::DecorationKind kind, std::size_t index) const {
@@ -265,7 +266,9 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
 
     void onMyAIGenerate(CCObject*) {
         // Never generate from stale geometry; scan the current editor state first.
-        rebuildPreview(false);
+        if (!rebuildPreview(false)) {
+            return;
+        }
         if (m_fields->candidates.empty()) {
             FLAlertLayer::create(
                 "MyAI Auto Deco",
