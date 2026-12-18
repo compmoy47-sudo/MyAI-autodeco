@@ -44,6 +44,7 @@ struct SolidRegion {
 };
 
 struct LevelGeometry {
+    std::vector<SolidRegion> solids;
     std::vector<SurfaceSegment> surfaces;
     std::vector<Rect> keepOutZones;
     std::vector<Rect> existingDecoration;
@@ -58,9 +59,12 @@ public:
     );
 };
 
+enum class DecorationStyle : std::uint8_t { Neon, Industrial, Hell, Nature };
+
 enum class DecorationKind : std::uint8_t {
     EdgeTrim,
-    SmallAccent,
+    PanelDetail,
+    CornerAccent,
     GlowNode,
     SupportDetail
 };
@@ -80,6 +84,7 @@ struct PlannerOptions {
     float edgeMargin = 20.f;
     float density = 0.65f;
     std::uint32_t seed = 0x4D594149;
+    DecorationStyle style = DecorationStyle::Neon;
     bool addAccents = true;
     bool addGlow = true;
     bool addSupports = true;
