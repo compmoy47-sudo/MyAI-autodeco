@@ -15,6 +15,8 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         CCDrawNode* preview = nullptr;
         bool previewReady = false;
         myai::PlannerOptions options;
+        std::vector<myai::DecorationCandidate> candidates;
+        std::vector<int> generatedObjectIDs;
     };
 
     bool init(GJGameLevel* level, bool noUI) {
@@ -35,6 +37,9 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                 auto previewButton = makeButton(
                     "Preview", "GJ_button_01.png", menu_selector(MyAILevelEditorLayer::onMyAIPreview)
                 );
+                auto generateButton = makeButton(
+                    "Generate", "GJ_button_04.png", menu_selector(MyAILevelEditorLayer::onMyAIGenerate)
+                );
                 auto lessButton = makeButton(
                     "-", "GJ_button_02.png", menu_selector(MyAILevelEditorLayer::onMyAIDensityDown)
                 );
@@ -45,17 +50,19 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                     "Clear", "GJ_button_03.png", menu_selector(MyAILevelEditorLayer::onMyAIClearPreview)
                 );
 
-                if (previewButton && lessButton && moreButton && clearButton) {
-                    previewButton->setPosition({-112.f, 0.f});
-                    lessButton->setPosition({-35.f, 0.f});
-                    moreButton->setPosition({35.f, 0.f});
-                    clearButton->setPosition({112.f, 0.f});
+                if (previewButton && generateButton && lessButton && moreButton && clearButton) {
+                    previewButton->setPosition({-165.f, 0.f});
+                    generateButton->setPosition({-65.f, 0.f});
+                    lessButton->setPosition({15.f, 0.f});
+                    moreButton->setPosition({65.f, 0.f});
+                    clearButton->setPosition({150.f, 0.f});
                     menu->addChild(previewButton);
+                    menu->addChild(generateButton);
                     menu->addChild(lessButton);
                     menu->addChild(moreButton);
                     menu->addChild(clearButton);
                     menu->setPosition({
-                        CCDirector::sharedDirector()->getWinSize().width - 190.f,
+                        CCDirector::sharedDirector()->getWinSize().width - 220.f,
                         CCDirector::sharedDirector()->getWinSize().height - 28.f
                     });
                     this->addChild(menu, 10000);
@@ -134,6 +141,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         );
 
         auto candidates = myai::DecorationPlanner::generate(geometry, m_fields->options);
+        m_fields->candidates = candidates;
 
         if (!m_fields->preview) {
             m_fields->preview = CCDrawNode::create();
@@ -205,7 +213,8 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
             "Other objects: {}\n"
             "Detected surface segments: {}\n"
             "Decoration candidates: {}\n"
-            "Preview markers drawn: {}\n\n"
+            "Preview markers drawn: {}\n"
+            "Density: {:.0f}%\n\n"
             "Green: edge details   Yellow: accents\n"
             "Blue: glow points   Red: supports\n\n"
             "This is a visual preview only. No level objects were changed.",
@@ -224,6 +233,87 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         }
     }
 
+    int objectIDForCandidate(myai::DecorationKind kind, std::size_t index) const {
+        switch (kind) {
+            case myai::DecorationKind::EdgeTrim: {
+                constexpr int rods[] = {15, 16, 17};
+                return rods[index % 3];
+            }
+            case myai::DecorationKind::SmallAccent:
+                return 115; // Small decorative bricks
+            case myai::DecorationKind::GlowNode:
+                return 1887; // Small glow orb
+            case myai::DecorationKind::SupportDetail:
+                return 15; // Tall decorative rod
+        }
+        return 15;
+    }
+
+    void removeGeneratedObjects() {
+        for (int id : m_fields->generatedObjectIDs) {
+            if (auto object = this->findGameObject(id)) {
+                this->removeObject(object, false);
+            }
+        }
+        m_fields->generatedObjectIDs.clear();
+    }
+
+    void onMyAIGenerate(CCObject*) {
+        if (!m_fields->previewReady) {
+            rebuildPreview(false);
+        }
+        if (m_fields->candidates.empty()) {
+            FLAlertLayer::create(
+                "MyAI Auto Deco",
+                "No safe decoration candidates were found. Try increasing density or checking the level layout.",
+                "OK"
+            )->show();
+            return;
+        }
+
+        // Regeneration replaces only objects created by this mod instance.
+        removeGeneratedObjects();
+
+        const std::size_t maxGenerated = 2500;
+        const std::size_t amount = std::min(m_fields->candidates.size(), maxGenerated);
+        std::size_t created = 0;
+
+        for (std::size_t i = 0; i < amount; ++i) {
+            auto const& candidate = m_fields->candidates[i];
+            const int objectID = objectIDForCandidate(candidate.kind, i);
+            auto object = this->createObject(
+                objectID,
+                {candidate.position.x, candidate.position.y},
+                false
+            );
+            if (!object) continue;
+
+            object->setScale(candidate.scale);
+            if (candidate.kind == myai::DecorationKind::EdgeTrim) {
+                object->setRotation(candidate.rotation + 90.f);
+            } else if (candidate.kind == myai::DecorationKind::SupportDetail) {
+                object->setRotation(0.f);
+            } else {
+                object->setRotation(candidate.rotation);
+            }
+
+            m_fields->generatedObjectIDs.push_back(object->m_uniqueID);
+            ++created;
+        }
+
+        auto message = fmt::format(
+            "Generation finished.\n\n"
+            "Created objects: {}\n"
+            "Candidates: {}\n"
+            "Density: {:.0f}%\n\n"
+            "Generated objects are tracked separately. Clear removes only objects created by MyAI Auto Deco.",
+            created,
+            m_fields->candidates.size(),
+            m_fields->options.density * 100.f
+        );
+        FLAlertLayer::create("MyAI Auto Deco", message, "OK")->show();
+    }
+
     void onMyAIDensityDown(CCObject*) {
         m_fields->options.density = std::max(0.1f, m_fields->options.density - 0.1f);
         m_fields->previewReady = false;
@@ -237,10 +327,12 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
     }
 
     void onMyAIClearPreview(CCObject*) {
+        removeGeneratedObjects();
         if (m_fields->preview) {
             m_fields->preview->clear();
             m_fields->preview->setVisible(false);
         }
+        m_fields->candidates.clear();
         m_fields->previewReady = false;
     }
 };
