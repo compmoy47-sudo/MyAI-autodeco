@@ -65,6 +65,66 @@ bool Rect::intersects(Rect const& other, float padding) const {
         maxY + padding > other.minY && minY - padding < other.maxY;
 }
 
+LevelGeometry GeometryAnalyzer::analyze(
+    std::vector<SolidRegion> const& solids,
+    std::vector<Rect> keepOutZones,
+    std::vector<Rect> existingDecoration
+) {
+    LevelGeometry geometry;
+    geometry.keepOutZones = std::move(keepOutZones);
+    geometry.existingDecoration = std::move(existingDecoration);
+
+    struct Edge {
+        float y;
+        float left;
+        float right;
+        SurfaceKind kind;
+        std::uint32_t sourceId;
+    };
+    std::vector<Edge> edges;
+    edges.reserve(solids.size() * 2);
+
+    for (auto const& solid : solids) {
+        if (!solid.bounds.isValid()) continue;
+        if (solid.exposeTop) {
+            edges.push_back({solid.bounds.maxY, solid.bounds.minX, solid.bounds.maxX, solid.kind, solid.sourceId});
+        }
+        if (solid.exposeBottom) {
+            edges.push_back({solid.bounds.minY, solid.bounds.minX, solid.bounds.maxX, SurfaceKind::Ceiling, solid.sourceId});
+        }
+    }
+
+    std::sort(edges.begin(), edges.end(), [](Edge const& a, Edge const& b) {
+        if (std::abs(a.y - b.y) > 0.5f) return a.y < b.y;
+        if (a.kind != b.kind) return a.kind < b.kind;
+        return a.left < b.left;
+    });
+
+    for (auto const& edge : edges) {
+        auto it = std::find_if(
+            geometry.surfaces.rbegin(), geometry.surfaces.rend(),
+            [&](SurfaceSegment const& surface) {
+                return std::abs(surface.start.y - edge.y) <= 0.5f &&
+                    surface.kind == edge.kind &&
+                    edge.left <= surface.end.x + 2.f &&
+                    edge.right >= surface.start.x - 2.f;
+            }
+        );
+        if (it != geometry.surfaces.rend()) {
+            it->start.x = std::min(it->start.x, edge.left);
+            it->end.x = std::max(it->end.x, edge.right);
+            it->sourceId ^= edge.sourceId + 0x9e3779b9U + (it->sourceId << 6) + (it->sourceId >> 2);
+        } else {
+            geometry.surfaces.push_back({
+                {edge.left, edge.y}, {edge.right, edge.y},
+                edge.kind, 1.f, edge.sourceId
+            });
+        }
+    }
+
+    return geometry;
+}
+
 std::vector<DecorationCandidate> DecorationPlanner::generate(
     LevelGeometry const& geometry,
     PlannerOptions const& options
