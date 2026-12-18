@@ -14,6 +14,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
     struct Fields {
         CCDrawNode* preview = nullptr;
         bool previewReady = false;
+        myai::PlannerOptions options;
     };
 
     bool init(GJGameLevel* level, bool noUI) {
@@ -24,27 +25,37 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         if (!noUI) {
             auto menu = CCMenu::create();
             if (menu) {
-                auto previewSprite = ButtonSprite::create(
-                    "AI Preview", 0, 0, "bigFont.fnt", "GJ_button_01.png", 0, 0.65f
+                auto makeButton = [&](char const* label, char const* texture, SEL_MenuHandler callback) {
+                    auto sprite = ButtonSprite::create(
+                        label, 0, 0, "bigFont.fnt", texture, 0, 0.65f
+                    );
+                    return CCMenuItemSpriteExtra::create(sprite, this, callback);
+                };
+
+                auto previewButton = makeButton(
+                    "Preview", "GJ_button_01.png", menu_selector(MyAILevelEditorLayer::onMyAIPreview)
                 );
-                auto previewButton = CCMenuItemSpriteExtra::create(
-                    previewSprite, this, menu_selector(MyAILevelEditorLayer::onMyAIPreview)
+                auto lessButton = makeButton(
+                    "-", "GJ_button_02.png", menu_selector(MyAILevelEditorLayer::onMyAIDensityDown)
+                );
+                auto moreButton = makeButton(
+                    "+", "GJ_button_02.png", menu_selector(MyAILevelEditorLayer::onMyAIDensityUp)
+                );
+                auto clearButton = makeButton(
+                    "Clear", "GJ_button_03.png", menu_selector(MyAILevelEditorLayer::onMyAIClearPreview)
                 );
 
-                auto clearSprite = ButtonSprite::create(
-                    "Clear", 0, 0, "bigFont.fnt", "GJ_button_02.png", 0, 0.65f
-                );
-                auto clearButton = CCMenuItemSpriteExtra::create(
-                    clearSprite, this, menu_selector(MyAILevelEditorLayer::onMyAIClearPreview)
-                );
-
-                if (previewButton && clearButton) {
-                    previewButton->setPosition({-50.f, 0.f});
-                    clearButton->setPosition({50.f, 0.f});
+                if (previewButton && lessButton && moreButton && clearButton) {
+                    previewButton->setPosition({-112.f, 0.f});
+                    lessButton->setPosition({-35.f, 0.f});
+                    moreButton->setPosition({35.f, 0.f});
+                    clearButton->setPosition({112.f, 0.f});
                     menu->addChild(previewButton);
+                    menu->addChild(lessButton);
+                    menu->addChild(moreButton);
                     menu->addChild(clearButton);
                     menu->setPosition({
-                        CCDirector::sharedDirector()->getWinSize().width - 120.f,
+                        CCDirector::sharedDirector()->getWinSize().width - 190.f,
                         CCDirector::sharedDirector()->getWinSize().height - 28.f
                     });
                     this->addChild(menu, 10000);
@@ -61,6 +72,10 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
             return;
         }
 
+        rebuildPreview(true);
+    }
+
+    void rebuildPreview(bool showSummary) {
         auto objects = this->getAllObjects();
         if (!objects) {
             FLAlertLayer::create("MyAI Auto Deco", "Couldn't read the objects in this editor.", "OK")->show();
@@ -122,8 +137,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
             solids, std::move(keepOutZones), std::move(existingDecoration)
         );
 
-        myai::PlannerOptions options;
-        auto candidates = myai::DecorationPlanner::generate(geometry, options);
+        auto candidates = myai::DecorationPlanner::generate(geometry, m_fields->options);
 
         if (!m_fields->preview) {
             m_fields->preview = CCDrawNode::create();
@@ -208,7 +222,21 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
             drawCount
         );
 
-        FLAlertLayer::create("MyAI Auto Deco", message, "OK")->show();
+        if (showSummary) {
+            FLAlertLayer::create("MyAI Auto Deco", message, "OK")->show();
+        }
+    }
+
+    void onMyAIDensityDown(CCObject*) {
+        m_fields->options.density = std::max(0.1f, m_fields->options.density - 0.1f);
+        m_fields->previewReady = false;
+        rebuildPreview(false);
+    }
+
+    void onMyAIDensityUp(CCObject*) {
+        m_fields->options.density = std::min(1.f, m_fields->options.density + 0.1f);
+        m_fields->previewReady = false;
+        rebuildPreview(false);
     }
 
     void onMyAIClearPreview(CCObject*) {
