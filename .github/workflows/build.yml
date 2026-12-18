@@ -1,5 +1,9 @@
 name: Build Geode Mod
 
+concurrency:
+  group: geode-windows-build
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
