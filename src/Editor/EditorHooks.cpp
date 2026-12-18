@@ -47,20 +47,25 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                 auto moreButton = makeButton(
                     "+", "GJ_button_02.png", menu_selector(MyAILevelEditorLayer::onMyAIDensityUp)
                 );
+                auto styleButton = makeButton(
+                    "Style", "GJ_button_05.png", menu_selector(MyAILevelEditorLayer::onMyAICycleStyle)
+                );
                 auto clearButton = makeButton(
                     "Clear", "GJ_button_03.png", menu_selector(MyAILevelEditorLayer::onMyAIClearPreview)
                 );
 
-                if (previewButton && generateButton && lessButton && moreButton && clearButton) {
-                    previewButton->setPosition({-165.f, 0.f});
-                    generateButton->setPosition({-65.f, 0.f});
-                    lessButton->setPosition({15.f, 0.f});
-                    moreButton->setPosition({65.f, 0.f});
-                    clearButton->setPosition({150.f, 0.f});
+                if (previewButton && generateButton && lessButton && moreButton && styleButton && clearButton) {
+                    previewButton->setPosition({-205.f, 0.f});
+                    generateButton->setPosition({-105.f, 0.f});
+                    lessButton->setPosition({-25.f, 0.f});
+                    moreButton->setPosition({25.f, 0.f});
+                    styleButton->setPosition({105.f, 0.f});
+                    clearButton->setPosition({190.f, 0.f});
                     menu->addChild(previewButton);
                     menu->addChild(generateButton);
                     menu->addChild(lessButton);
                     menu->addChild(moreButton);
+                    menu->addChild(styleButton);
                     menu->addChild(clearButton);
                     menu->setPosition({
                         CCDirector::sharedDirector()->getWinSize().width - 220.f,
@@ -245,8 +250,10 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                 constexpr int rods[] = {15, 16, 17};
                 return rods[index % 3];
             }
-            case myai::DecorationKind::SmallAccent:
+            case myai::DecorationKind::PanelDetail:
                 return 115; // Small decorative bricks
+            case myai::DecorationKind::CornerAccent:
+                return 17; // Short rod used as a compact corner marker
             case myai::DecorationKind::GlowNode:
                 return 1887; // Small glow orb
             case myai::DecorationKind::SupportDetail:
@@ -300,6 +307,8 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                 object->setRotation(candidate.rotation + 90.f);
             } else if (candidate.kind == myai::DecorationKind::SupportDetail) {
                 object->setRotation(0.f);
+            } else if (candidate.kind == myai::DecorationKind::CornerAccent) {
+                object->setRotation(candidate.rotation + 45.f);
             } else {
                 object->setRotation(candidate.rotation);
             }
@@ -324,6 +333,26 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
             m_fields->options.density * 100.f
         );
         FLAlertLayer::create("MyAI Auto Deco", message, "OK")->show();
+    }
+
+    void onMyAICycleStyle(CCObject*) {
+        using myai::DecorationStyle;
+        switch (m_fields->options.style) {
+            case DecorationStyle::Neon: m_fields->options.style = DecorationStyle::Industrial; break;
+            case DecorationStyle::Industrial: m_fields->options.style = DecorationStyle::Hell; break;
+            case DecorationStyle::Hell: m_fields->options.style = DecorationStyle::Nature; break;
+            case DecorationStyle::Nature: m_fields->options.style = DecorationStyle::Neon; break;
+        }
+        m_fields->previewReady = false;
+        rebuildPreview(false);
+        char const* name = "Neon";
+        switch (m_fields->options.style) {
+            case DecorationStyle::Neon: name = "Neon"; break;
+            case DecorationStyle::Industrial: name = "Industrial"; break;
+            case DecorationStyle::Hell: name = "Hell"; break;
+            case DecorationStyle::Nature: name = "Nature"; break;
+        }
+        FLAlertLayer::create("MyAI Auto Deco", fmt::format("Style changed to: {}. Press Preview to inspect the composition.", name), "OK")->show();
     }
 
     void onMyAIDensityDown(CCObject*) {
