@@ -6,8 +6,10 @@
 using namespace geode::prelude;
 
 class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
-    CCDrawNode* m_myAIPreview = nullptr;
-    bool m_myAIPreviewReady = false;
+    struct Fields {
+        CCDrawNode* preview = nullptr;
+        bool previewReady = false;
+    };
 
     bool init(GJGameLevel* level, bool noUI) {
         if (!LevelEditorLayer::init(level, noUI)) {
@@ -49,7 +51,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
     }
 
     void onMyAIPreview(CCObject*) {
-        if (m_myAIPreviewReady && m_myAIPreview) {
+        if (m_fields->previewReady && m_fields->preview) {
             m_myAIPreview->setVisible(!m_myAIPreview->isVisible());
             return;
         }
