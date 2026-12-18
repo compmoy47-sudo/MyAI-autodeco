@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <Geode/modify/LevelEditorLayer.hpp>
@@ -92,9 +93,13 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         std::size_t solidCount = 0;
         std::size_t hazardCount = 0;
         std::size_t decorationCount = 0;
+        std::unordered_set<int> generatedIDs(
+            m_fields->generatedObjectIDs.begin(),
+            m_fields->generatedObjectIDs.end()
+        );
 
         for (auto object : CCArrayExt<GameObject>(objects)) {
-            if (!object || !object->isVisible()) {
+            if (!object || !object->isVisible() || generatedIDs.contains(object->m_uniqueID)) {
                 continue;
             }
 
@@ -299,6 +304,11 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
             m_fields->generatedObjectIDs.push_back(object->m_uniqueID);
             ++created;
         }
+
+        if (m_fields->preview) {
+            m_fields->preview->setVisible(false);
+        }
+        m_fields->previewReady = false;
 
         auto message = fmt::format(
             "Generation finished.\n\n"
