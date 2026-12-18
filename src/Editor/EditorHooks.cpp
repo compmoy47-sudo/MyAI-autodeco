@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -191,9 +192,13 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                     color = {0.25f, 0.95f, 0.75f, 0.9f};
                     radius = 3.5f;
                     break;
-                case myai::DecorationKind::SmallAccent:
+                case myai::DecorationKind::PanelDetail:
                     color = {1.0f, 0.78f, 0.22f, 0.95f};
-                    radius = 4.0f;
+                    radius = 5.0f;
+                    break;
+                case myai::DecorationKind::CornerAccent:
+                    color = {1.0f, 0.42f, 0.35f, 0.95f};
+                    radius = 4.5f;
                     break;
                 case myai::DecorationKind::GlowNode:
                     color = {0.35f, 0.55f, 1.0f, 0.9f};
@@ -205,11 +210,42 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                     break;
             }
 
-            m_fields->preview->drawDot(
-                {candidate.position.x, candidate.position.y},
-                radius,
-                color
-            );
+            const float radians = candidate.rotation * 0.0174532925f;
+            const float cs = std::cos(radians);
+            const float sn = std::sin(radians);
+            auto pointAt = [&](float x, float y) {
+                return CCPoint{
+                    candidate.position.x + x * cs - y * sn,
+                    candidate.position.y + x * sn + y * cs
+                };
+            };
+            auto line = [&](float x1, float y1, float x2, float y2, float width) {
+                m_fields->preview->drawSegment(pointAt(x1, y1), pointAt(x2, y2), width, color);
+            };
+
+            switch (candidate.kind) {
+                case myai::DecorationKind::EdgeTrim:
+                    line(-9.f, 0.f, 9.f, 0.f, 3.f);
+                    break;
+                case myai::DecorationKind::PanelDetail:
+                    line(-7.f, -5.f, 7.f, -5.f, 2.f);
+                    line(7.f, -5.f, 7.f, 5.f, 2.f);
+                    line(7.f, 5.f, -7.f, 5.f, 2.f);
+                    line(-7.f, 5.f, -7.f, -5.f, 2.f);
+                    break;
+                case myai::DecorationKind::CornerAccent:
+                    line(-5.f, 0.f, 5.f, 0.f, 2.5f);
+                    line(0.f, -5.f, 0.f, 5.f, 2.5f);
+                    break;
+                case myai::DecorationKind::GlowNode:
+                    m_fields->preview->drawDot(
+                        {candidate.position.x, candidate.position.y}, radius, color
+                    );
+                    break;
+                case myai::DecorationKind::SupportDetail:
+                    line(0.f, -10.f, 0.f, 10.f, 3.f);
+                    break;
+            }
         }
 
         m_fields->preview->setVisible(true);
