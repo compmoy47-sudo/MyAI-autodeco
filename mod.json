@@ -1,0 +1,11 @@
+{
+  "geode": ">=5.0.0",
+  "gd": {
+    "win": "2.2091"
+  },
+  "id": "compmoy47.myai-autodeco",
+  "name": "MyAI Auto Deco",
+  "version": "0.1.0",
+  "developer": "compmoy47",
+  "description": "An AI-assisted level decoration tool for Geometry Dash."
+}
