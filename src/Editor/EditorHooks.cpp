@@ -6,6 +6,9 @@
 using namespace geode::prelude;
 
 class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
+    CCDrawNode* m_myAIPreview = nullptr;
+    bool m_myAIPreviewReady = false;
+
     bool init(GJGameLevel* level, bool noUI) {
         if (!LevelEditorLayer::init(level, noUI)) {
             return false;
@@ -14,17 +17,27 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         if (!noUI) {
             auto menu = CCMenu::create();
             if (menu) {
-                auto buttonSprite = ButtonSprite::create(
-                    "AI Scan", 0, 0, "bigFont.fnt", "GJ_button_01.png", 0, 0.65f
+                auto previewSprite = ButtonSprite::create(
+                    "AI Preview", 0, 0, "bigFont.fnt", "GJ_button_01.png", 0, 0.65f
                 );
-                auto button = CCMenuItemSpriteExtra::create(
-                    buttonSprite, this, menu_selector(MyAILevelEditorLayer::onMyAIScan)
+                auto previewButton = CCMenuItemSpriteExtra::create(
+                    previewSprite, this, menu_selector(MyAILevelEditorLayer::onMyAIPreview)
                 );
 
-                if (button) {
-                    menu->addChild(button);
+                auto clearSprite = ButtonSprite::create(
+                    "Clear", 0, 0, "bigFont.fnt", "GJ_button_02.png", 0, 0.65f
+                );
+                auto clearButton = CCMenuItemSpriteExtra::create(
+                    clearSprite, this, menu_selector(MyAILevelEditorLayer::onMyAIClearPreview)
+                );
+
+                if (previewButton && clearButton) {
+                    previewButton->setPosition({-37.f, 0.f});
+                    clearButton->setPosition({37.f, 0.f});
+                    menu->addChild(previewButton);
+                    menu->addChild(clearButton);
                     menu->setPosition({
-                        CCDirector::sharedDirector()->getWinSize().width - 54.f,
+                        CCDirector::sharedDirector()->getWinSize().width - 112.f,
                         CCDirector::sharedDirector()->getWinSize().height - 28.f
                     });
                     this->addChild(menu, 10000);
@@ -35,7 +48,12 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         return true;
     }
 
-    void onMyAIScan(CCObject*) {
+    void onMyAIPreview(CCObject*) {
+        if (m_myAIPreviewReady && m_myAIPreview) {
+            m_myAIPreview->setVisible(!m_myAIPreview->isVisible());
+            return;
+        }
+
         auto objects = this->getAllObjects();
         if (!objects) {
             FLAlertLayer::create("MyAI Auto Deco", "Couldn't read the objects in this editor.", "OK")->show();
@@ -100,23 +118,97 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
         myai::PlannerOptions options;
         auto candidates = myai::DecorationPlanner::generate(geometry, options);
 
+        if (!m_myAIPreview) {
+            m_myAIPreview = CCDrawNode::create();
+            if (m_myAIPreview) {
+                m_myAIPreview->setID("myai-decoration-preview");
+                this->addChild(m_myAIPreview, 9998);
+            }
+        }
+
+        if (!m_myAIPreview) {
+            FLAlertLayer::create("MyAI Auto Deco", "Couldn't create the preview renderer.", "OK")->show();
+            return;
+        }
+
+        m_myAIPreview->clear();
+
+        // Draw detected edges first, then candidate markers on top.
+        const ccColor4F edgeColor{0.20f, 0.75f, 1.0f, 0.45f};
+        for (auto const& surface : geometry.surfaces) {
+            m_myAIPreview->drawSegment(
+                {surface.start.x, surface.start.y},
+                {surface.end.x, surface.end.y},
+                1.25f,
+                edgeColor
+            );
+        }
+
+        const std::size_t maxPreviewDots = 2500;
+        const std::size_t drawCount = std::min(candidates.size(), maxPreviewDots);
+        for (std::size_t i = 0; i < drawCount; ++i) {
+            auto const& candidate = candidates[i];
+            ccColor4F color{0.25f, 0.95f, 0.75f, 0.9f};
+            float radius = 3.5f;
+
+            switch (candidate.kind) {
+                case myai::DecorationKind::EdgeTrim:
+                    color = {0.25f, 0.95f, 0.75f, 0.9f};
+                    radius = 3.5f;
+                    break;
+                case myai::DecorationKind::SmallAccent:
+                    color = {1.0f, 0.78f, 0.22f, 0.95f};
+                    radius = 4.0f;
+                    break;
+                case myai::DecorationKind::GlowNode:
+                    color = {0.35f, 0.55f, 1.0f, 0.9f};
+                    radius = 5.0f;
+                    break;
+                case myai::DecorationKind::SupportDetail:
+                    color = {1.0f, 0.42f, 0.35f, 0.9f};
+                    radius = 4.0f;
+                    break;
+            }
+
+            m_myAIPreview->drawDot(
+                {candidate.position.x, candidate.position.y},
+                radius,
+                color
+            );
+        }
+
+        m_myAIPreview->setVisible(true);
+        m_myAIPreviewReady = true;
+
         auto message = fmt::format(
-            "Level scan complete.\n\n"
+            "Preview generated.\n\n"
             "Objects scanned: {}\n"
             "Solid objects: {}\n"
             "Hazards / slopes: {}\n"
             "Other objects: {}\n"
             "Detected surface segments: {}\n"
-            "Safe decoration candidates: {}\n\n"
-            "This is an analysis preview only. No level objects were changed.",
+            "Decoration candidates: {}\n"
+            "Preview markers drawn: {}\n\n"
+            "Green: edge details   Yellow: accents\n"
+            "Blue: glow points   Red: supports\n\n"
+            "This is a visual preview only. No level objects were changed.",
             objects->count(),
             solidCount,
             hazardCount,
             decorationCount,
             geometry.surfaces.size(),
-            candidates.size()
+            candidates.size(),
+            drawCount
         );
 
         FLAlertLayer::create("MyAI Auto Deco", message, "OK")->show();
+    }
+
+    void onMyAIClearPreview(CCObject*) {
+        if (m_myAIPreview) {
+            m_myAIPreview->clear();
+            m_myAIPreview->setVisible(false);
+        }
+        m_myAIPreviewReady = false;
     }
 };
