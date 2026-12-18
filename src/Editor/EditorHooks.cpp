@@ -259,9 +259,8 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
     }
 
     void onMyAIGenerate(CCObject*) {
-        if (!m_fields->previewReady) {
-            rebuildPreview(false);
-        }
+        // Never generate from stale geometry; scan the current editor state first.
+        rebuildPreview(false);
         if (m_fields->candidates.empty()) {
             FLAlertLayer::create(
                 "MyAI Auto Deco",
