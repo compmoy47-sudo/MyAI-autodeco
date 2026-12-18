@@ -1,4 +1,9 @@
 #include <Geode/Geode.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <utility>
+#include <vector>
 #include <Geode/modify/LevelEditorLayer.hpp>
 
 #include "../Decoration/Planner.hpp"
@@ -34,12 +39,12 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                 );
 
                 if (previewButton && clearButton) {
-                    previewButton->setPosition({-37.f, 0.f});
-                    clearButton->setPosition({37.f, 0.f});
+                    previewButton->setPosition({-50.f, 0.f});
+                    clearButton->setPosition({50.f, 0.f});
                     menu->addChild(previewButton);
                     menu->addChild(clearButton);
                     menu->setPosition({
-                        CCDirector::sharedDirector()->getWinSize().width - 112.f,
+                        CCDirector::sharedDirector()->getWinSize().width - 120.f,
                         CCDirector::sharedDirector()->getWinSize().height - 28.f
                     });
                     this->addChild(menu, 10000);
