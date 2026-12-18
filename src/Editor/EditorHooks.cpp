@@ -29,7 +29,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
                     auto sprite = ButtonSprite::create(
                         label, 0, 0, "bigFont.fnt", texture, 0, 0.65f
                     );
-                    return CCMenuItemSpriteExtra::create(sprite, this, callback);
+                    return sprite ? CCMenuItemSpriteExtra::create(sprite, this, callback) : nullptr;
                 };
 
                 auto previewButton = makeButton(
@@ -67,11 +67,7 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
     }
 
     void onMyAIPreview(CCObject*) {
-        if (m_fields->previewReady && m_fields->preview) {
-            m_fields->preview->setVisible(!m_fields->preview->isVisible());
-            return;
-        }
-
+        // Always rescan: the creator may have edited the level since the last preview.
         rebuildPreview(true);
     }
 
@@ -219,7 +215,8 @@ class $modify(MyAILevelEditorLayer, LevelEditorLayer) {
             decorationCount,
             geometry.surfaces.size(),
             candidates.size(),
-            drawCount
+            drawCount,
+            m_fields->options.density * 100.f
         );
 
         if (showSummary) {
