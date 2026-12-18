@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <utility>
 
 namespace myai {
 namespace {
@@ -95,7 +95,7 @@ LevelGeometry GeometryAnalyzer::analyze(
     }
 
     std::sort(edges.begin(), edges.end(), [](Edge const& a, Edge const& b) {
-        if (std::abs(a.y - b.y) > 0.5f) return a.y < b.y;
+        if (a.y != b.y) return a.y < b.y;
         if (a.kind != b.kind) return a.kind < b.kind;
         return a.left < b.left;
     });
