@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace myai {
 namespace {
 
 constexpr float kEpsilon = 0.001f;
+constexpr std::size_t kMaxCandidates = 50000;
+constexpr std::uint32_t kMaxSamplesPerSurface = 10000;
 
 float length(Vec2 const& a, Vec2 const& b) {
     const float dx = b.x - a.x;
@@ -16,7 +20,11 @@ float length(Vec2 const& a, Vec2 const& b) {
 }
 
 float clamp01(float value) {
-    return std::clamp(value, 0.f, 1.f);
+    return std::isfinite(value) ? std::clamp(value, 0.f, 1.f) : 0.f;
+}
+
+float finiteOr(float value, float fallback) {
+    return std::isfinite(value) ? value : fallback;
 }
 
 std::uint32_t hash(std::uint32_t value) {
@@ -52,6 +60,57 @@ bool isBlocked(Rect const& candidate, LevelGeometry const& geometry, float paddi
     return false;
 }
 
+struct Edge {
+    float y = 0.f;
+    float left = 0.f;
+    float right = 0.f;
+    SurfaceKind kind = SurfaceKind::Floor;
+    std::uint32_t sourceId = 0;
+};
+
+std::vector<std::pair<float, float>> exposedIntervals(
+    float left,
+    float right,
+    float y,
+    bool top,
+    std::size_t ownIndex,
+    std::vector<SolidRegion> const& solids
+) {
+    std::vector<std::pair<float, float>> intervals{{left, right}};
+    const float probeY = top ? y + 0.01f : y - 0.01f;
+
+    for (std::size_t i = 0; i < solids.size() && !intervals.empty(); ++i) {
+        if (i == ownIndex || !solids[i].bounds.isValid()) continue;
+        auto const& blocker = solids[i].bounds;
+
+        const bool coversProbe = top
+            ? blocker.minY <= probeY && blocker.maxY > probeY
+            : blocker.minY < probeY && blocker.maxY >= probeY;
+        if (!coversProbe || blocker.maxX <= left || blocker.minX >= right) continue;
+
+        const float cutLeft = std::max(left, blocker.minX);
+        const float cutRight = std::min(right, blocker.maxX);
+        std::vector<std::pair<float, float>> next;
+        next.reserve(intervals.size() + 1);
+
+        for (auto const& interval : intervals) {
+            if (cutRight <= interval.first || cutLeft >= interval.second) {
+                next.push_back(interval);
+                continue;
+            }
+            if (cutLeft > interval.first + 0.5f) {
+                next.emplace_back(interval.first, cutLeft);
+            }
+            if (cutRight < interval.second - 0.5f) {
+                next.emplace_back(cutRight, interval.second);
+            }
+        }
+        intervals = std::move(next);
+    }
+
+    return intervals;
+}
+
 } // namespace
 
 bool Rect::isValid() const {
@@ -61,6 +120,8 @@ bool Rect::isValid() const {
 }
 
 bool Rect::intersects(Rect const& other, float padding) const {
+    if (!isValid() || !other.isValid()) return false;
+    padding = std::isfinite(padding) ? std::max(0.f, padding) : 0.f;
     return maxX + padding > other.minX && minX - padding < other.maxX &&
         maxY + padding > other.minY && minY - padding < other.maxY;
 }
@@ -74,23 +135,29 @@ LevelGeometry GeometryAnalyzer::analyze(
     geometry.keepOutZones = std::move(keepOutZones);
     geometry.existingDecoration = std::move(existingDecoration);
 
-    struct Edge {
-        float y;
-        float left;
-        float right;
-        SurfaceKind kind;
-        std::uint32_t sourceId;
-    };
     std::vector<Edge> edges;
     edges.reserve(solids.size() * 2);
 
-    for (auto const& solid : solids) {
+    for (std::size_t i = 0; i < solids.size(); ++i) {
+        auto const& solid = solids[i];
         if (!solid.bounds.isValid()) continue;
+
+        auto addExposed = [&](float y, bool top, SurfaceKind kind) {
+            auto intervals = exposedIntervals(
+                solid.bounds.minX, solid.bounds.maxX, y, top, i, solids
+            );
+            for (auto const& interval : intervals) {
+                if (interval.second - interval.first > 1.f) {
+                    edges.push_back({y, interval.first, interval.second, kind, solid.sourceId});
+                }
+            }
+        };
+
         if (solid.exposeTop) {
-            edges.push_back({solid.bounds.maxY, solid.bounds.minX, solid.bounds.maxX, solid.kind, solid.sourceId});
+            addExposed(solid.bounds.maxY, true, solid.kind);
         }
         if (solid.exposeBottom) {
-            edges.push_back({solid.bounds.minY, solid.bounds.minX, solid.bounds.maxX, SurfaceKind::Ceiling, solid.sourceId});
+            addExposed(solid.bounds.minY, false, SurfaceKind::Ceiling);
         }
     }
 
@@ -130,31 +197,39 @@ std::vector<DecorationCandidate> DecorationPlanner::generate(
     PlannerOptions const& options
 ) {
     std::vector<DecorationCandidate> result;
-    const float spacing = std::clamp(options.spacing, 16.f, 256.f);
+    const float spacing = std::clamp(finiteOr(options.spacing, 48.f), 16.f, 256.f);
     const float density = clamp01(options.density);
+    const float clearance = std::clamp(finiteOr(options.clearance, 12.f), 0.f, 128.f);
+    const float requestedMargin = std::clamp(finiteOr(options.edgeMargin, 20.f), 0.f, 512.f);
     if (density <= kEpsilon) return result;
 
     for (auto const& surface : geometry.surfaces) {
+        if (result.size() >= kMaxCandidates) break;
+
         const float span = length(surface.start, surface.end);
-        if (!std::isfinite(span) || span < options.edgeMargin * 2.f + 8.f) continue;
+        if (!std::isfinite(span) || span < 8.f) continue;
 
         const float confidence = clamp01(surface.confidence);
         if (confidence < 0.2f) continue;
 
+        const float edgeMargin = std::min(requestedMargin, std::max(0.f, (span - 8.f) * 0.45f));
+        const float usable = span - edgeMargin * 2.f;
+        if (usable < 8.f) continue;
+
         const float dx = (surface.end.x - surface.start.x) / span;
         const float dy = (surface.end.y - surface.start.y) / span;
         const float angle = std::atan2(dy, dx) * 57.2957795f;
-        const float usable = span - options.edgeMargin * 2.f;
-        const auto count = static_cast<std::uint32_t>(
-            std::max(1.f, std::floor(usable / spacing * density))
-        );
+        const auto count = static_cast<std::uint32_t>(std::clamp(
+            std::floor(usable / spacing * density), 1.f,
+            static_cast<float>(kMaxSamplesPerSurface)
+        ));
 
-        for (std::uint32_t i = 0; i < count; ++i) {
+        for (std::uint32_t i = 0; i < count && result.size() < kMaxCandidates; ++i) {
             const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
             const float jitter = (unitNoise(options.seed, surface.sourceId, i) - 0.5f) * spacing * 0.18f;
             Vec2 point{
-                surface.start.x + dx * (options.edgeMargin + usable * t + jitter),
-                surface.start.y + dy * (options.edgeMargin + usable * t + jitter)
+                surface.start.x + dx * (edgeMargin + usable * t + jitter),
+                surface.start.y + dy * (edgeMargin + usable * t + jitter)
             };
 
             const bool horizontal = std::abs(dy) < 0.25f;
@@ -171,14 +246,14 @@ std::vector<DecorationCandidate> DecorationPlanner::generate(
             };
             const float halfW = horizontal ? 8.f : 5.f;
             const float halfH = horizontal ? 5.f : 8.f;
-            if (!isBlocked(boundsAt(point, halfW, halfH), geometry, options.clearance)) {
+            if (!isBlocked(boundsAt(point, halfW, halfH), geometry, clearance)) {
                 result.push_back(trim);
             }
 
             const float accentChance = unitNoise(options.seed ^ 0x63D83595U, surface.sourceId, i);
-            if (options.addAccents && accentChance < 0.22f * density) {
+            if (options.addAccents && accentChance < 0.22f * density && result.size() < kMaxCandidates) {
                 Vec2 accentPoint{point.x + normalX * 13.f, point.y + normalY * 13.f};
-                if (!isBlocked(boundsAt(accentPoint, 5.f, 5.f), geometry, options.clearance)) {
+                if (!isBlocked(boundsAt(accentPoint, 5.f, 5.f), geometry, clearance)) {
                     result.push_back({
                         accentPoint, DecorationKind::SmallAccent, angle,
                         0.65f + accentChance * 0.35f, 2, surface.sourceId
@@ -186,9 +261,10 @@ std::vector<DecorationCandidate> DecorationPlanner::generate(
                 }
             }
 
-            if (options.addGlow && unitNoise(options.seed ^ 0xB5297A4DU, surface.sourceId, i) < 0.12f * density) {
+            if (options.addGlow && result.size() < kMaxCandidates &&
+                unitNoise(options.seed ^ 0xB5297A4DU, surface.sourceId, i) < 0.12f * density) {
                 Vec2 glowPoint{point.x - normalX * 18.f, point.y - normalY * 18.f};
-                if (!isBlocked(boundsAt(glowPoint, 7.f, 7.f), geometry, options.clearance)) {
+                if (!isBlocked(boundsAt(glowPoint, 7.f, 7.f), geometry, clearance)) {
                     result.push_back({
                         glowPoint, DecorationKind::GlowNode, 0.f,
                         0.75f + unitNoise(options.seed, surface.sourceId, i + 71U) * 0.35f,
@@ -197,10 +273,11 @@ std::vector<DecorationCandidate> DecorationPlanner::generate(
                 }
             }
 
-            if (options.addSupports && surface.kind == SurfaceKind::Platform &&
+            if (options.addSupports && result.size() < kMaxCandidates &&
+                surface.kind == SurfaceKind::Platform &&
                 unitNoise(options.seed ^ 0x68E31DA4U, surface.sourceId, i) < 0.18f * density) {
                 Vec2 supportPoint{point.x, point.y - 22.f};
-                if (!isBlocked(boundsAt(supportPoint, 4.f, 11.f), geometry, options.clearance)) {
+                if (!isBlocked(boundsAt(supportPoint, 4.f, 11.f), geometry, clearance)) {
                     result.push_back({
                         supportPoint, DecorationKind::SupportDetail, 90.f,
                         0.8f, 0, surface.sourceId
